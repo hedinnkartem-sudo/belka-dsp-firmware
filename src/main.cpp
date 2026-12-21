@@ -27,18 +27,21 @@ const uint32_t stepFm[] = {10000000, 1000000, 100000, 10000, 1000};
 const char* modes[] = {"LSB", "USB", "CW", "AM", "FM"};
 uint8_t modeIdx = 0;
 
+// Коды полос фильтра SSB в SI4732: 0=1.2k, 1=2.2k, 2=3.0k, 3=4.0k, 4=0.5k, 5=1.0k
 const uint16_t ssbBwVals[]  = {500, 1000, 1200, 2200, 3000, 4000};
 const uint8_t  ssbBwCodes[] = {4, 5, 0, 1, 2, 3};
-uint8_t ssbBwIdx = 4;
+uint8_t ssbBwIdx = 3; // По умолчанию 2.2 кГц
 
 const uint16_t amBwVals[]   = {1000, 1800, 2000, 2500, 3000, 4000, 6000};
 const uint8_t  amBwCodes[]  = {4, 5, 3, 6, 2, 1, 0};
 uint8_t amBwIdx = 4;
 
+uint16_t lastSentKhz = 0;
 bool needSave = false;
 uint32_t lastChangeMs = 0;
 
 void setAmpState(bool active) {
+  // На ATS-Mini V4: IO10 (AMP_EN) = HIGH включает усилитель, IO3 (AUDIO_MUTE) = LOW снимает Mute
   digitalWrite(PIN_AMP_EN, active ? HIGH : LOW);
   digitalWrite(PIN_MUTE, active ? LOW : HIGH);
 }
@@ -51,7 +54,9 @@ void applyVolume() {
   } else {
     rx.setHardwareAudioMute(false);
     setAmpState(true);
-    rx.setVolume(radio.volume);
+    // В SSB/CW выходной уровень патча SI4732 ниже на ~15 дБ, компенсируем до максимума 63
+    uint8_t effectiveVol = (modeIdx <= 2) ? constrain((int)radio.volume + 12, 0, 63) : radio.volume;
+    rx.setVolume(effectiveVol);
   }
 }
 
@@ -67,17 +72,16 @@ void applyAgc() {
 void loadSsbPatch() {
   if (!radio.si4732Online || radio.ssbLoaded) return;
   uiShowSplash("BELKA-DSP", "Loading SSB patch...");
-  // Загружаем патч на надёжной стандартной скорости I2C 100 кГц, чтобы ни один байт не потерялся
   Wire.setClock(100000);
   rx.loadPatch(ssb_patch_content, sizeof(ssb_patch_content));
-  delay(20);
+  delay(30);
   radio.ssbLoaded = true;
 }
 
 void applyRadioSettings(bool fullReset = false) {
   if (!radio.si4732Online) return;
 
-  if (modeIdx == 4) { // FM (64 - 108 МГц)
+  if (modeIdx == 4) { // FM
     radio.isFm = true;
     radio.ssbLoaded = false;
     radio.freqHz = constrain(radio.freqHz, 64000000UL, 108000000UL);
@@ -88,7 +92,7 @@ void applyRadioSettings(bool fullReset = false) {
       rx.setFrequency(radio.freqHz / 10000);
     }
   } 
-  else if (modeIdx == 3) { // AM (ДВ / СВ / КВ: 150 кГц - 30 МГц)
+  else if (modeIdx == 3) { // AM
     radio.isFm = false;
     radio.ssbLoaded = false;
     radio.freqHz = constrain(radio.freqHz, 150000UL, 30000000UL);
@@ -96,37 +100,35 @@ void applyRadioSettings(bool fullReset = false) {
     if (fullReset) {
       rx.setAM(150, 30000, khz, 1);
       rx.setBandwidth(amBwCodes[amBwIdx], 1);
-      // Отключаем программный шумодав SoftMute, который в AM на КВ режет тихие станции до нуля!
       rx.setAmSoftMuteMaxAttenuation(0);
     } else {
       rx.setFrequency(khz);
     }
   } 
-  else { // LSB / USB / CW (150 кГц - 30 МГц)
+  else { // LSB / USB / CW
     radio.isFm = false;
     radio.freqHz = constrain(radio.freqHz, 150000UL, 30000000UL);
     uint16_t khz = radio.freqHz / 1000UL;
-    // В библиотеке PU2CLR для SSB: 1 = LSB, 2 = USB
-    uint8_t usblsb = (modeIdx == 1) ? 2 : 1;
+    uint8_t usblsb = (modeIdx == 1) ? 2 : 1; // 1 = LSB, 2 = USB
 
     if (!radio.ssbLoaded || fullReset) {
       loadSsbPatch();
       rx.setSSB(150, 30000, khz, 1, usblsb);
       rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
-      rx.setSBBSidebandCutoffFilter((ssbBwVals[ssbBwIdx] >= 3000) ? 1 : 0);
-      rx.setSSBDspAfc(0);
-      rx.setSSBAvcDivider(3);
-      // Отключаем SoftMute в SSB, чтобы не глушил слабый эфир!
+      rx.setSBBSidebandCutoffFilter(1);
+      rx.setSSBDspAfc(1);
+      // Максимальное усиление цифрового тракта AVC в SSB (0 = без ослабления громкости)
+      rx.setSSBAvcDivider(0);
       rx.setSsbSoftMuteMaxAttenuation(0);
-    } else {
-      // В режиме SSB меняем частоту только через setFrequency, сразу обновляя BFO без сброса патча
+      lastSentKhz = khz;
+    } else if (khz != lastSentKhz) {
       rx.setFrequency(khz);
+      lastSentKhz = khz;
     }
 
-    // Точная установка десятков/сотен Гц через BFO (в SI4732 BFO задаётся в Гц со знаком)
     int16_t subKhz = (int16_t)(radio.freqHz % 1000UL);
-    // Для USB знак BFO инвертируется относительно LSB
-    int16_t totalBfo = (modeIdx == 1) ? (-subKhz + radio.bfoHz) : (subKhz + radio.bfoHz);
+    int16_t cwOffset = (modeIdx == 2) ? 600 : 0;
+    int16_t totalBfo = -subKhz + radio.bfoHz + cwOffset;
     rx.setSSBBfo(totalBfo);
   }
 
@@ -153,6 +155,9 @@ void changeMenuValue(int dir) {
         if (radio.freqHz > 30000000UL) radio.freqHz = 7050000UL;
         radio.digitPos = 3;
       }
+      if (modeIdx == 2) ssbBwIdx = 0;
+      else if (modeIdx < 2 && ssbBwIdx == 0) ssbBwIdx = 3;
+      radio.bwHz = (modeIdx == 3) ? amBwVals[amBwIdx] : ssbBwVals[ssbBwIdx];
       applyRadioSettings(true);
       break;
     case MENU_BW:
@@ -170,7 +175,10 @@ void changeMenuValue(int dir) {
       } else {
         ssbBwIdx = (ssbBwIdx + 6 + dir) % 6;
         radio.bwHz = ssbBwVals[ssbBwIdx];
-        if (radio.si4732Online) rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
+        if (radio.si4732Online) {
+          rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
+          rx.setSBBSidebandCutoffFilter(1);
+        }
       }
       break;
     case MENU_AGC:
@@ -200,10 +208,11 @@ void setup() {
   prefs.begin("belka_s3", false);
   radio.freqHz = prefs.getUInt("freq", 7050000UL);
   modeIdx = prefs.getUChar("mode", 0) % 5;
-  radio.volume = prefs.getUChar("vol", 58);
+  radio.volume = prefs.getUChar("vol", 56);
   radio.mode = modes[modeIdx];
   radio.isFm = (modeIdx == 4);
   radio.digitPos = radio.isFm ? 2 : 3;
+  radio.bwHz = (modeIdx == 3) ? amBwVals[amBwIdx] : ssbBwVals[ssbBwIdx];
 
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   Wire.setClock(100000);
