@@ -58,216 +58,135 @@ public:
 };
 
 static LGFX_ATS_Mini lcd;
+static LGFX_Sprite canvas(&lcd); // Кадровый буфер без единого мерцания!
 
-// Аутентичная палитра матричного ЖКИ Belka-DX с бело-лунной подсветкой
-static const uint16_t LCD_BG    = 0xBDD7; // Светлый бело-лунный/голубоватый фон ЖКИ Белки
+// Фирменная палитра матричного ЖКИ Belka-DX
+static const uint16_t LCD_BG    = 0xBDD7; // Бело-лунный / светло-голубой фон ЖКИ
 static const uint16_t LCD_FG    = 0x10A3; // Контрастные тёмные символы
-static const uint16_t LCD_GHOST = 0xAD55; // Мягкий тон для рамок и шкалы
-
-// Отрисовка округлых цифр в стиле оригинального матричного дисплея «Белки»
-static void drawBelkaRoundedDigit(int x, int y, int w, int h, int t, int digit, uint16_t fg, uint16_t bg) {
-  if (digit < 0 || digit > 9) return;
-  int r = w / 2;
-  int midY = y + h / 2;
-
-  switch (digit) {
-    case 0:
-      lcd.fillRoundRect(x, y, w, h, r, fg);
-      lcd.fillRoundRect(x + t, y + t, w - 2 * t, h - 2 * t, r - t, bg);
-      break;
-
-    case 1: {
-      int cx = x + w / 2 + 2;
-      lcd.fillRoundRect(cx - t / 2, y, t, h, t / 2, fg);
-      lcd.fillRoundRect(x + 4, y + 4, w / 2, t, t / 2, fg);
-      lcd.fillRoundRect(x + 4, y + h - t, w - 8, t, t / 2, fg);
-      break;
-    }
-
-    case 2:
-      lcd.fillRoundRect(x, y, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, y + t, w - 2 * t, h / 2 - t, r - t, bg);
-      lcd.fillRect(x, y + t + 4, w - t, h / 2 - t - 2, bg);
-      // Нижняя диагональ-дуга и основание
-      lcd.fillRoundRect(x, midY - t / 2, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, midY + t / 2, w - t, h / 2 - t, r - t, bg);
-      lcd.fillRect(x + t, midY + t / 2, w - t, h / 2 - t, bg);
-      lcd.fillRoundRect(x, y + h - t, w, t, t / 2, fg);
-      break;
-
-    case 3:
-      lcd.fillRoundRect(x, y, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, y + t, w - 2 * t, h / 2 - t, r - t, bg);
-      lcd.fillRoundRect(x, midY - t / 2, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, midY + t / 2, w - 2 * t, h / 2 - t, r - t, bg);
-      lcd.fillRect(x, y + t + 2, w / 2, h - 2 * t - 4, bg);
-      lcd.fillRoundRect(x + 6, midY - t / 2, w - 10, t, t / 2, fg);
-      break;
-
-    case 4:
-      lcd.fillRoundRect(x + w - t - 2, y, t, h, t / 2, fg);
-      lcd.fillRoundRect(x, y, t, h / 2 + t, t / 2, fg);
-      lcd.fillRoundRect(x, midY + 2, w, t, t / 2, fg);
-      break;
-
-    case 5:
-      lcd.fillRoundRect(x, y, w, t, t / 2, fg);
-      lcd.fillRoundRect(x, y, t, h / 2 + t / 2, t / 2, fg);
-      lcd.fillRoundRect(x, midY - t / 2, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, midY + t / 2, w - 2 * t, h / 2 - t, r - t, bg);
-      lcd.fillRect(x, midY + t + 2, w / 2, h / 2 - 2 * t - 2, bg);
-      break;
-
-    case 6:
-      lcd.fillRoundRect(x, y, w, h, r, fg);
-      lcd.fillRoundRect(x + t, y + t, w - 2 * t, h - 2 * t, r - t, bg);
-      lcd.fillRect(x + t, y + t + 2, w - t, h / 2 - t - 2, bg);
-      lcd.fillRoundRect(x, midY - t / 2, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, midY + t / 2, w - 2 * t, h / 2 - t, r - t, bg);
-      break;
-
-    case 7:
-      lcd.fillRoundRect(x, y, w, t, t / 2, fg);
-      lcd.fillRoundRect(x + w - t, y, t, h / 2, t / 2, fg);
-      lcd.fillRoundRect(x + w / 2 - t / 2, midY - 4, t, h / 2 + 4, t / 2, fg);
-      break;
-
-    case 8:
-      lcd.fillRoundRect(x, y, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, y + t, w - 2 * t, h / 2 - t, r - t, bg);
-      lcd.fillRoundRect(x, midY - t / 2, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, midY + t / 2, w - 2 * t, h / 2 - t, r - t, bg);
-      break;
-
-    case 9:
-      lcd.fillRoundRect(x, y, w, h, r, fg);
-      lcd.fillRoundRect(x + t, y + t, w - 2 * t, h - 2 * t, r - t, bg);
-      lcd.fillRect(x, midY + 2, w - t, h / 2 - t - 2, bg);
-      lcd.fillRoundRect(x, y, w, h / 2 + t / 2, r, fg);
-      lcd.fillRoundRect(x + t, y + t, w - 2 * t, h / 2 - t, r - t, bg);
-      break;
-  }
-}
+static const uint16_t LCD_GHOST = 0xAD55; // Тон неактивных делений шкалы
 
 static void drawTopBar(const RadioState& st) {
-  lcd.setTextSize(2);
-  lcd.fillRoundRect(8, 6, 52, 24, 5, LCD_FG);
-  lcd.setTextColor(LCD_BG, LCD_FG);
-  lcd.setCursor(14, 10);
-  lcd.print(st.mode);
+  canvas.setFont(&fonts::DejaVu18);
 
-  lcd.setTextColor(LCD_FG, LCD_BG);
-  lcd.setCursor(68, 10);
+  // Плашка модуляции
+  canvas.fillRoundRect(8, 5, 56, 24, 5, LCD_FG);
+  canvas.setTextColor(LCD_BG, LCD_FG);
+  canvas.setCursor(15, 9);
+  canvas.print(st.mode);
+
+  // Полоса фильтра / Stereo
+  canvas.setTextColor(LCD_FG, LCD_BG);
+  canvas.setCursor(72, 9);
   if (st.isFm) {
-    lcd.print(st.stereo ? "STEREO" : "MONO  ");
+    canvas.print(st.stereo ? "STEREO" : "MONO");
   } else {
-    if (st.bwHz >= 1000) lcd.printf("BW:%.1fk", st.bwHz / 1000.0f);
-    else lcd.printf("BW:%d", st.bwHz);
+    if (st.bwHz >= 1000) canvas.printf("BW %.1fk", st.bwHz / 1000.0f);
+    else canvas.printf("BW %d", st.bwHz);
   }
 
-  lcd.setCursor(166, 10);
-  lcd.printf("V:%02d", st.volume);
+  // Громкость
+  canvas.setCursor(168, 9);
+  canvas.printf("V:%02d", st.volume);
 
-  lcd.setCursor(232, 10);
-  lcd.printf("%.1fV", st.batVolt);
-  lcd.drawRoundRect(290, 9, 22, 16, 3, LCD_FG);
-  lcd.fillRect(312, 13, 3, 8, LCD_FG);
+  // Напряжение и иконка батареи
+  canvas.setCursor(230, 9);
+  canvas.printf("%.1fV", st.batVolt);
+  canvas.drawRoundRect(290, 9, 22, 16, 3, LCD_FG);
+  canvas.fillRect(312, 13, 3, 8, LCD_FG);
   int batFill = map(constrain((int)(st.batVolt * 100), 330, 420), 330, 420, 2, 18);
-  lcd.fillRoundRect(292, 11, batFill, 12, 2, LCD_FG);
+  canvas.fillRoundRect(292, 11, batFill, 12, 2, LCD_FG);
 
-  lcd.drawFastHLine(8, 34, 304, LCD_FG);
+  canvas.drawFastHLine(8, 33, 304, LCD_FG);
 }
 
 static void drawFreqArea(const RadioState& st) {
-  int digits[7];
+  canvas.setFont(&fonts::DejaVu56);
+  canvas.setTextColor(LCD_FG, LCD_BG);
+
+  char freqStr[16];
   if (st.isFm) {
-    uint32_t f10k = st.freqHz / 10000;
-    digits[0] = (f10k >= 10000) ? (f10k / 10000) % 10 : 10;
-    digits[1] = (f10k / 1000) % 10;
-    digits[2] = (f10k / 100) % 10;
-    digits[3] = (f10k / 10) % 10;
-    digits[4] = f10k % 10;
-    digits[5] = 10;
-    digits[6] = 10;
+    // Формат FM: 104.80 (шаг 10 кГц)
+    uint32_t mhz = st.freqHz / 1000000UL;
+    uint32_t khz10 = (st.freqHz % 1000000UL) / 10000UL;
+    snprintf(freqStr, sizeof(freqStr), "%3lu.%02lu", mhz, khz10);
   } else {
-    uint32_t f10 = st.freqHz / 10;
-    digits[0] = (f10 >= 1000000) ? (f10 / 1000000) % 10 : 10;
-    digits[1] = (f10 / 100000) % 10;
-    digits[2] = (f10 / 10000) % 10;
-    digits[3] = (f10 / 1000) % 10;
-    digits[4] = (f10 / 100) % 10;
-    digits[5] = (f10 / 10) % 10;
-    digits[6] = f10 % 10;
-  }
-
-  int startX = 12, topY = 44, dW = 30, dH = 56, thick = 6, gap = 7;
-  int xPos[7];
-  int curX = startX;
-
-  for (int i = 0; i < 7; i++) {
-    xPos[i] = curX;
-    if (!st.isFm || i < 5) {
-      drawBelkaRoundedDigit(curX, topY, dW, dH, thick, digits[i], LCD_FG, LCD_BG);
-    }
-    curX += dW + gap;
-    if (!st.isFm && (i == 1 || i == 4)) {
-      lcd.fillCircle(curX - 2, topY + dH - 4, 3, LCD_FG);
-      curX += 8;
-    }
-    if (st.isFm && i == 2) {
-      lcd.fillCircle(curX - 2, topY + dH - 4, 3, LCD_FG);
-      curX += 8;
+    // Формат КВ/СВ как на Belka-DX: 07.050.00 (или с пробелом вместо ведущего нуля)
+    uint32_t mhz = st.freqHz / 1000000UL;
+    uint32_t khz = (st.freqHz % 1000000UL) / 1000UL;
+    uint32_t hz10 = (st.freqHz % 1000UL) / 10UL;
+    if (mhz >= 10) {
+      snprintf(freqStr, sizeof(freqStr), "%2lu.%03lu.%02lu", mhz, khz, hz10);
+    } else {
+      snprintf(freqStr, sizeof(freqStr), " %1lu.%03lu.%02lu", mhz, khz, hz10);
     }
   }
 
-  lcd.setTextColor(LCD_FG, LCD_BG);
-  lcd.setTextSize(2);
+  int startX = st.isFm ? 26 : 10;
+  int topY = 44;
+  canvas.drawString(freqStr, startX, topY);
+
+  // Подпись единиц измерения справа
+  canvas.setFont(&fonts::DejaVu18);
   if (st.isFm) {
-    lcd.setCursor(215, 82);
-    lcd.print("MHz");
+    canvas.drawString("MHz", 242, 82);
   } else {
-    lcd.setCursor(280, 82);
-    lcd.print("kHz");
+    canvas.drawString("kHz", 282, 82);
   }
 
-  // Округлый маркер активного разряда под цифрой
-  int sel = constrain(st.digitPos, 0, st.isFm ? 4 : 6);
-  int cx = xPos[sel];
+  // Точное позиционирование маркера под выбранным разрядом
+  // В шрифте DejaVu56 ширина цифры = 34 px, ширина точки '.' = 16 px
+  const int digitW = 34;
+  const int dotW = 16;
+  int cursorX = startX;
+
+  if (st.isFm) {
+    // Строка "XXX.XX" -> индексы разрядов: 0(100М), 1(10М), 2(1М), 3(100к), 4(10к)
+    int sel = constrain(st.digitPos, 0, 4);
+    cursorX += sel * digitW + (sel >= 3 ? dotW : 0);
+  } else {
+    // Строка "XX.XXX.XX" -> индексы разрядов: 0(10М), 1(1М), 2(100к), 3(10к), 4(1к), 5(100Г), 6(10Г)
+    int sel = constrain(st.digitPos, 0, 6);
+    cursorX += sel * digitW;
+    if (sel >= 2) cursorX += dotW;
+    if (sel >= 5) cursorX += dotW;
+  }
+
   if (st.digitSelectMode) {
-    lcd.fillRoundRect(cx, topY + dH + 5, dW, 6, 3, LCD_FG);
+    canvas.fillRoundRect(cursorX + 1, topY + 56, digitW - 2, 6, 3, LCD_FG);
   } else {
-    lcd.fillRoundRect(cx + 4, topY + dH + 6, dW - 8, 3, 2, LCD_FG);
+    canvas.fillRoundRect(cursorX + 4, topY + 57, digitW - 8, 3, 2, LCD_FG);
   }
 }
 
 static void drawBottomMeter(const RadioState& st) {
-  lcd.drawFastHLine(8, 122, 304, LCD_FG);
-  lcd.setTextColor(LCD_FG, LCD_BG);
-  lcd.setTextSize(2);
-  lcd.setCursor(8, 128);
-  lcd.printf("SNR:%2ddB", st.snrDb);
+  canvas.drawFastHLine(8, 121, 304, LCD_FG);
+  canvas.setFont(&fonts::DejaVu18);
+  canvas.setTextColor(LCD_FG, LCD_BG);
 
-  lcd.setCursor(135, 128);
-  if (st.agcAtt == 0) lcd.print("AGC:ON ");
-  else lcd.printf("ATT:%2ddB", st.agcAtt);
+  canvas.setCursor(8, 127);
+  canvas.printf("SNR:%2ddB", st.snrDb);
 
-  lcd.setCursor(245, 128);
-  lcd.printf("%2ddBu", st.rssiDbuv);
+  canvas.setCursor(132, 127);
+  if (st.agcAtt == 0) canvas.print("AGC:ON");
+  else canvas.printf("ATT:%2ddB", st.agcAtt);
+
+  canvas.setCursor(240, 127);
+  canvas.printf("%2ddBu", st.rssiDbuv);
 
   int barX = 8, barY = 150, totalSegs = 30;
   int activeSegs = map(constrain(st.snrDb, 0, 45), 0, 45, 0, totalSegs);
   for (int i = 0; i < totalSegs; i++) {
     int sx = barX + i * 10;
-    if (i < activeSegs) lcd.fillRoundRect(sx, barY, 7, 12, 2, LCD_FG);
-    else lcd.drawRoundRect(sx, barY, 7, 12, 2, LCD_GHOST);
+    if (i < activeSegs) canvas.fillRoundRect(sx, barY, 7, 12, 2, LCD_FG);
+    else canvas.drawRoundRect(sx, barY, 7, 12, 2, LCD_GHOST);
   }
 }
 
 static void drawMenuOverlay(const RadioState& st) {
-  int bx = 18, by = 38, bw = 284, bh = 118;
-  lcd.fillRoundRect(bx, by, bw, bh, 8, LCD_BG);
-  lcd.drawRoundRect(bx, by, bw, bh, 8, LCD_FG);
-  lcd.drawRoundRect(bx + 2, by + 2, bw - 4, bh - 4, 6, LCD_FG);
+  int bx = 18, by = 36, bw = 284, bh = 122;
+  canvas.fillRoundRect(bx, by, bw, bh, 8, LCD_BG);
+  canvas.drawRoundRect(bx, by, bw, bh, 8, LCD_FG);
+  canvas.drawRoundRect(bx + 2, by + 2, bw - 4, bh - 4, 6, LCD_FG);
 
   const char* titles[MENU_COUNT] = {
     "VOLUME", "STEP DIGIT", "MODE", "FILTER BW", "AGC / ATT", "SSB BFO"
@@ -277,8 +196,8 @@ static void drawMenuOverlay(const RadioState& st) {
   switch (st.menuIndex) {
     case MENU_VOL:  snprintf(valBuf, sizeof(valBuf), "%d / 63", st.volume); break;
     case MENU_STEP: {
-      const char* stepsFm[] = {"10MHz", "1MHz", "100kHz", "10kHz", "1kHz"};
-      const char* stepsAm[] = {"10MHz", "1MHz", "100kHz", "10kHz", "1kHz", "100Hz", "10Hz"};
+      const char* stepsFm[] = {"100 MHz", "10 MHz", "1 MHz", "100 kHz", "10 kHz"};
+      const char* stepsAm[] = {"10 MHz", "1 MHz", "100 kHz", "10 kHz", "1 kHz", "100 Hz", "10 Hz"};
       snprintf(valBuf, sizeof(valBuf), "%s", st.isFm ? stepsFm[constrain(st.digitPos,0,4)] : stepsAm[constrain(st.digitPos,0,6)]);
       break;
     }
@@ -294,66 +213,69 @@ static void drawMenuOverlay(const RadioState& st) {
     case MENU_BFO:  snprintf(valBuf, sizeof(valBuf), "%+d Hz", st.bfoHz); break;
   }
 
-  lcd.setTextSize(2);
-  lcd.setTextColor(LCD_FG, LCD_BG);
-  lcd.setCursor(bx + 14, by + 12);
-  lcd.printf("< %s >", titles[st.menuIndex]);
+  canvas.setFont(&fonts::DejaVu18);
+  canvas.setTextColor(LCD_FG, LCD_BG);
+  canvas.setCursor(bx + 14, by + 12);
+  canvas.printf("< %s >", titles[st.menuIndex]);
 
   if (st.menuEditing) {
-    lcd.fillRoundRect(bx + 14, by + 44, bw - 28, 36, 6, LCD_FG);
-    lcd.setTextColor(LCD_BG, LCD_FG);
+    canvas.fillRoundRect(bx + 14, by + 40, bw - 28, 44, 6, LCD_FG);
+    canvas.setTextColor(LCD_BG, LCD_FG);
   } else {
-    lcd.drawRoundRect(bx + 14, by + 44, bw - 28, 36, 6, LCD_FG);
-    lcd.setTextColor(LCD_FG, LCD_BG);
+    canvas.drawRoundRect(bx + 14, by + 40, bw - 28, 44, 6, LCD_FG);
+    canvas.setTextColor(LCD_FG, LCD_BG);
   }
-  lcd.setTextSize(3);
-  lcd.setCursor(bx + 26, by + 51);
-  lcd.print(valBuf);
+  canvas.setFont(&fonts::DejaVu24);
+  canvas.setCursor(bx + 26, by + 50);
+  canvas.print(valBuf);
 
-  lcd.setTextSize(1);
-  lcd.setTextColor(LCD_FG, LCD_BG);
-  lcd.setCursor(bx + 14, by + 94);
-  lcd.print(st.menuEditing ? "ROTATE: CHANGE   1-CLICK: OK" : "ROTATE: SELECT   1-CLICK: EDIT   HOLD: EXIT");
+  canvas.setFont(&fonts::DejaVu12);
+  canvas.setTextColor(LCD_FG, LCD_BG);
+  canvas.setCursor(bx + 14, by + 98);
+  canvas.print(st.menuEditing ? "ROTATE: CHANGE    1-CLICK: OK" : "ROTATE: SELECT    1-CLICK: EDIT");
 }
 
 static void drawVolPopup(const RadioState& st) {
-  int bx = 50, by = 56, bw = 220, bh = 58;
-  lcd.fillRoundRect(bx, by, bw, bh, 8, LCD_BG);
-  lcd.drawRoundRect(bx, by, bw, bh, 8, LCD_FG);
-  lcd.drawRoundRect(bx + 2, by + 2, bw - 4, bh - 4, 6, LCD_FG);
-  lcd.setTextColor(LCD_FG, LCD_BG);
-  lcd.setTextSize(2);
-  lcd.setCursor(bx + 16, by + 10);
-  lcd.printf("VOLUME: %2d / 63", st.volume);
+  int bx = 50, by = 52, bw = 220, bh = 64;
+  canvas.fillRoundRect(bx, by, bw, bh, 8, LCD_BG);
+  canvas.drawRoundRect(bx, by, bw, bh, 8, LCD_FG);
+  canvas.drawRoundRect(bx + 2, by + 2, bw - 4, bh - 4, 6, LCD_FG);
+  canvas.setTextColor(LCD_FG, LCD_BG);
+  canvas.setFont(&fonts::DejaVu18);
+  canvas.setCursor(bx + 16, by + 10);
+  canvas.printf("VOLUME: %2d / 63", st.volume);
   int w = map(st.volume, 0, 63, 0, bw - 32);
-  lcd.drawRoundRect(bx + 16, by + 34, bw - 32, 12, 4, LCD_FG);
-  lcd.fillRoundRect(bx + 16, by + 34, w, 12, 4, LCD_FG);
+  canvas.drawRoundRect(bx + 16, by + 38, bw - 32, 14, 4, LCD_FG);
+  canvas.fillRoundRect(bx + 16, by + 38, w, 14, 4, LCD_FG);
 }
 
 void uiBegin() {
   pinMode(38, OUTPUT);
   digitalWrite(38, HIGH);
   lcd.init();
-  lcd.setRotation(1);
+  lcd.setRotation(3); // Правильная ориентация для ATS-Mini V4
   lcd.setBrightness(220);
-  lcd.fillScreen(LCD_BG);
+
+  canvas.setColorDepth(16);
+  canvas.createSprite(320, 170);
+  canvas.fillSprite(LCD_BG);
+  canvas.pushSprite(0, 0);
 }
 
 void uiShowSplash(const char* title, const char* subtitle) {
-  lcd.fillScreen(LCD_BG);
-  lcd.drawRoundRect(8, 8, 304, 154, 8, LCD_FG);
-  lcd.setTextColor(LCD_FG, LCD_BG);
-  lcd.setTextSize(3);
-  lcd.setCursor(45, 48);
-  lcd.print(title);
-  lcd.setTextSize(2);
-  lcd.setCursor(45, 95);
-  lcd.print(subtitle);
+  canvas.fillSprite(LCD_BG);
+  canvas.drawRoundRect(8, 8, 304, 154, 8, LCD_FG);
+  canvas.drawRoundRect(10, 10, 300, 150, 6, LCD_FG);
+  canvas.setTextColor(LCD_FG, LCD_BG);
+  canvas.setFont(&fonts::DejaVu24);
+  canvas.drawCenterString(title, 160, 48);
+  canvas.setFont(&fonts::DejaVu18);
+  canvas.drawCenterString(subtitle, 160, 95);
+  canvas.pushSprite(0, 0);
 }
 
 void uiDraw(const RadioState& st, bool forceFull) {
-  lcd.startWrite();
-  lcd.fillScreen(LCD_BG);
+  canvas.fillSprite(LCD_BG);
   drawTopBar(st);
   drawFreqArea(st);
   drawBottomMeter(st);
@@ -363,5 +285,6 @@ void uiDraw(const RadioState& st, bool forceFull) {
   } else if (millis() < st.volPopupUntil) {
     drawVolPopup(st);
   }
-  lcd.endWrite();
+
+  canvas.pushSprite(0, 0);
 }
