@@ -39,7 +39,6 @@ bool needSave = false;
 uint32_t lastChangeMs = 0;
 
 void setAmpState(bool active) {
-  // На ATS-Mini V4: IO10 (AMP_EN) = HIGH включает усилитель, IO3 (AUDIO_MUTE) = LOW снимает Mute
   digitalWrite(PIN_AMP_EN, active ? HIGH : LOW);
   digitalWrite(PIN_MUTE, active ? LOW : HIGH);
 }
@@ -68,16 +67,17 @@ void applyAgc() {
 void loadSsbPatch() {
   if (!radio.si4732Online || radio.ssbLoaded) return;
   uiShowSplash("BELKA-DSP", "Loading SSB patch...");
-  rx.setI2CFastModeCustom(400000);
+  // Загружаем патч на надёжной стандартной скорости I2C 100 кГц, чтобы ни один байт не потерялся
+  Wire.setClock(100000);
   rx.loadPatch(ssb_patch_content, sizeof(ssb_patch_content));
-  rx.setI2CStandardMode();
+  delay(20);
   radio.ssbLoaded = true;
 }
 
 void applyRadioSettings(bool fullReset = false) {
   if (!radio.si4732Online) return;
 
-  if (modeIdx == 4) { // FM
+  if (modeIdx == 4) { // FM (64 - 108 МГц)
     radio.isFm = true;
     radio.ssbLoaded = false;
     radio.freqHz = constrain(radio.freqHz, 64000000UL, 108000000UL);
@@ -87,35 +87,47 @@ void applyRadioSettings(bool fullReset = false) {
     } else {
       rx.setFrequency(radio.freqHz / 10000);
     }
-  } else if (modeIdx == 3) { // AM
+  } 
+  else if (modeIdx == 3) { // AM (ДВ / СВ / КВ: 150 кГц - 30 МГц)
     radio.isFm = false;
     radio.ssbLoaded = false;
     radio.freqHz = constrain(radio.freqHz, 150000UL, 30000000UL);
+    uint16_t khz = radio.freqHz / 1000UL;
     if (fullReset) {
-      rx.setAM(150, 30000, radio.freqHz / 1000, 1);
+      rx.setAM(150, 30000, khz, 1);
       rx.setBandwidth(amBwCodes[amBwIdx], 1);
+      // Отключаем программный шумодав SoftMute, который в AM на КВ режет тихие станции до нуля!
+      rx.setAmSoftMuteMaxAttenuation(0);
     } else {
-      rx.setFrequency(radio.freqHz / 1000);
+      rx.setFrequency(khz);
     }
-  } else { // LSB / USB / CW
+  } 
+  else { // LSB / USB / CW (150 кГц - 30 МГц)
     radio.isFm = false;
     radio.freqHz = constrain(radio.freqHz, 150000UL, 30000000UL);
+    uint16_t khz = radio.freqHz / 1000UL;
+    // В библиотеке PU2CLR для SSB: 1 = LSB, 2 = USB
     uint8_t usblsb = (modeIdx == 1) ? 2 : 1;
-    if (!radio.ssbLoaded) {
+
+    if (!radio.ssbLoaded || fullReset) {
       loadSsbPatch();
-      rx.setSSB(150, 30000, radio.freqHz / 1000, 1, usblsb);
+      rx.setSSB(150, 30000, khz, 1, usblsb);
       rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
       rx.setSBBSidebandCutoffFilter((ssbBwVals[ssbBwIdx] >= 3000) ? 1 : 0);
       rx.setSSBDspAfc(0);
       rx.setSSBAvcDivider(3);
-    } else if (fullReset) {
-      rx.setSSB(150, 30000, radio.freqHz / 1000, 1, usblsb);
-      rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
+      // Отключаем SoftMute в SSB, чтобы не глушил слабый эфир!
+      rx.setSsbSoftMuteMaxAttenuation(0);
     } else {
-      rx.setFrequency(radio.freqHz / 1000);
+      // В режиме SSB меняем частоту только через setFrequency, сразу обновляя BFO без сброса патча
+      rx.setFrequency(khz);
     }
-    int16_t fineOffset = (int16_t)(radio.freqHz % 1000) + radio.bfoHz;
-    rx.setSSBBfo(fineOffset);
+
+    // Точная установка десятков/сотен Гц через BFO (в SI4732 BFO задаётся в Гц со знаком)
+    int16_t subKhz = (int16_t)(radio.freqHz % 1000UL);
+    // Для USB знак BFO инвертируется относительно LSB
+    int16_t totalBfo = (modeIdx == 1) ? (-subKhz + radio.bfoHz) : (subKhz + radio.bfoHz);
+    rx.setSSBBfo(totalBfo);
   }
 
   applyAgc();
@@ -186,14 +198,15 @@ void setup() {
   delay(400);
 
   prefs.begin("belka_s3", false);
-  radio.freqHz = prefs.getUInt("freq", 100000000UL);
-  modeIdx = prefs.getUChar("mode", 4) % 5;
+  radio.freqHz = prefs.getUInt("freq", 7050000UL);
+  modeIdx = prefs.getUChar("mode", 0) % 5;
   radio.volume = prefs.getUChar("vol", 58);
   radio.mode = modes[modeIdx];
   radio.isFm = (modeIdx == 4);
   radio.digitPos = radio.isFm ? 2 : 3;
 
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+  Wire.setClock(100000);
   int16_t addr = rx.getDeviceI2CAddress(PIN_SI_RESET);
   if (addr != 0) {
     rx.setup(PIN_SI_RESET, -1, 1, SI473X_ANALOG_AUDIO);
