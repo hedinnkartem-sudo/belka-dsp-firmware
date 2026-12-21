@@ -60,10 +60,9 @@ public:
 static LGFX_ATS_Mini lcd;
 
 // Фирменная палитра ЖКИ приёмника «Белка»
-static const uint16_t LCD_BG      = 0xA6D2; // Светло-зелёный фон рефлективного ЖКИ
-static const uint16_t LCD_FG      = 0x10A2; // Глубокий тёмно-серый/чёрный сегмент
-static const uint16_t LCD_GHOST   = 0x9650; // Еле заметная подложка неактивных сегментов
-static const uint16_t LCD_ACCENT  = 0x18E3; // Акцентные плашки
+static const uint16_t LCD_BG    = 0xA6D2; // Светло-зелёный фон рефлективного ЖКИ
+static const uint16_t LCD_FG    = 0x10A2; // Глубокий тёмно-серый/чёрный сегмент
+static const uint16_t LCD_GHOST = 0x9650; // Еле заметная подложка неактивных сегментов
 
 static RadioState prevSt;
 static bool firstDraw = true;
@@ -96,7 +95,6 @@ static void draw7SegDigit(int x, int y, int w, int h, int thick, int digit, uint
 
 static void drawTopBar(const RadioState& st) {
   lcd.fillRect(0, 0, 320, 34, LCD_BG);
-  lcd.setTextColor(LCD_FG, LCD_BG);
   lcd.setTextSize(2);
 
   // Плашка модуляции в стиле «Белки»
@@ -108,7 +106,7 @@ static void drawTopBar(const RadioState& st) {
   // Полоса фильтра / Stereo
   lcd.setTextColor(LCD_FG, LCD_BG);
   lcd.setCursor(72, 10);
-  if (st.isFM) {
+  if (st.isFm) {
     lcd.print(st.stereo ? "STEREO" : "MONO  ");
   } else {
     if (st.bwHz >= 1000) {
@@ -134,7 +132,7 @@ static void drawFreqArea(const RadioState& st) {
   lcd.fillRect(0, 38, 320, 82, LCD_BG);
 
   int digits[7];
-  if (st.isFM) {
+  if (st.isFm) {
     uint32_t f10k = st.freqHz / 10000;
     digits[0] = (f10k >= 10000) ? (f10k / 10000) % 10 : 10;
     digits[1] = (f10k / 1000) % 10;
@@ -166,16 +164,16 @@ static void drawFreqArea(const RadioState& st) {
 
   for (int i = 0; i < 7; i++) {
     xPos[i] = curX;
-    if (!st.isFM || i < 5) {
+    if (!st.isFm || i < 5) {
       draw7SegDigit(curX, topY, dW, dH, thick, digits[i], LCD_FG, LCD_GHOST);
     }
     curX += dW + gap;
 
-    if (!st.isFM && (i == 1 || i == 4)) {
+    if (!st.isFm && (i == 1 || i == 4)) {
       lcd.fillCircle(curX - 2, topY + dH - 4, 3, LCD_FG);
       curX += 8;
     }
-    if (st.isFM && i == 2) {
+    if (st.isFm && i == 2) {
       lcd.fillCircle(curX - 2, topY + dH - 4, 3, LCD_FG);
       curX += 8;
     }
@@ -184,7 +182,7 @@ static void drawFreqArea(const RadioState& st) {
   // Подпись единиц измерения (kHz / MHz)
   lcd.setTextColor(LCD_FG, LCD_BG);
   lcd.setTextSize(2);
-  if (st.isFM) {
+  if (st.isFm) {
     lcd.setCursor(215, 82);
     lcd.print("MHz");
   } else {
@@ -193,7 +191,7 @@ static void drawFreqArea(const RadioState& st) {
   }
 
   // Курсор выбранного разряда
-  int sel = constrain(st.digitPos, 0, st.isFM ? 4 : 6);
+  int sel = constrain(st.digitPos, 0, st.isFm ? 4 : 6);
   int cx = xPos[sel];
   if (st.digitSelectMode) {
     lcd.fillRect(cx - 2, topY + dH + 5, dW + 4, 6, LCD_FG);
@@ -230,7 +228,6 @@ static void drawBottomMeter(const RadioState& st) {
 }
 
 void uiBegin() {
-  // Аппаратный сброс и включение подсветки вручную до старта драйвера
   pinMode(38, OUTPUT);
   digitalWrite(38, HIGH);
 
@@ -258,7 +255,7 @@ void uiDraw(const RadioState& st, bool forceFull) {
   }
 
   if (st.freqHz != prevSt.freqHz || st.digitPos != prevSt.digitPos ||
-      st.digitSelectMode != prevSt.digitSelectMode || st.isFM != prevSt.isFM) {
+      st.digitSelectMode != prevSt.digitSelectMode || st.isFm != prevSt.isFm) {
     drawFreqArea(st);
   }
 
