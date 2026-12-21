@@ -38,35 +38,56 @@ uint8_t amBwIdx = 4;
 bool needSave = false;
 uint32_t lastChangeMs = 0;
 
-void loadSsbPatch() {
-  if (!radio.si4732Online || radio.ssbLoaded) return;
-  uiShowSplash("BELKA-DSP", "Loading SSB patch...");
-  rx.loadPatch(ssb_patch_content, sizeof(ssb_patch_content));
-  radio.ssbLoaded = true;
+void setAmpState(bool active) {
+  // На ATS-Mini V4 усилитель динамика включается по HIGH на GPIO 10, а MUTE снимается по HIGH на GPIO 3
+  digitalWrite(PIN_AMP_EN, active ? HIGH : LOW);
+  digitalWrite(PIN_MUTE, active ? HIGH : LOW);
 }
 
 void applyVolume() {
   if (!radio.si4732Online) return;
-  rx.setVolume(radio.volume);
-  digitalWrite(PIN_MUTE, (radio.volume == 0) ? LOW : HIGH);
+  if (radio.volume == 0) {
+    rx.setHardwareAudioMute(true);
+    setAmpState(false);
+  } else {
+    rx.setHardwareAudioMute(false);
+    setAmpState(true);
+    rx.setVolume(radio.volume);
+  }
 }
 
 void applyAgc() {
   if (!radio.si4732Online) return;
-  if (radio.agcAtt == 0) rx.setAutomaticGainControl(0, 0);
-  else rx.setAutomaticGainControl(1, radio.agcAtt);
+  if (radio.agcAtt == 0) {
+    rx.setAutomaticGainControl(0, 0);
+  } else {
+    rx.setAutomaticGainControl(1, radio.agcAtt);
+  }
+}
+
+void loadSsbPatch() {
+  if (!radio.si4732Online || radio.ssbLoaded) return;
+  uiShowSplash("BELKA-DSP", "Loading SSB patch...");
+  rx.setI2CFastModeCustom(400000);
+  rx.loadPatch(ssb_patch_content, sizeof(ssb_patch_content));
+  rx.setI2CStandardMode();
+  radio.ssbLoaded = true;
 }
 
 void applyRadioSettings(bool fullReset = false) {
   if (!radio.si4732Online) return;
 
-  if (modeIdx == 4) {
+  if (modeIdx == 4) { // FM
     radio.isFm = true;
     radio.ssbLoaded = false;
     radio.freqHz = constrain(radio.freqHz, 64000000UL, 108000000UL);
-    if (fullReset) rx.setFM(6400, 10800, radio.freqHz / 10000, 10);
-    else rx.setFrequency(radio.freqHz / 10000);
-  } else if (modeIdx == 3) {
+    if (fullReset) {
+      rx.setFM(6400, 10800, radio.freqHz / 10000, 10);
+      rx.setFmStereoOn();
+    } else {
+      rx.setFrequency(radio.freqHz / 10000);
+    }
+  } else if (modeIdx == 3) { // AM
     radio.isFm = false;
     radio.ssbLoaded = false;
     radio.freqHz = constrain(radio.freqHz, 150000UL, 30000000UL);
@@ -76,7 +97,7 @@ void applyRadioSettings(bool fullReset = false) {
     } else {
       rx.setFrequency(radio.freqHz / 1000);
     }
-  } else {
+  } else { // LSB / USB / CW
     radio.isFm = false;
     radio.freqHz = constrain(radio.freqHz, 150000UL, 30000000UL);
     uint8_t usblsb = (modeIdx == 1) ? 2 : 1;
@@ -85,6 +106,8 @@ void applyRadioSettings(bool fullReset = false) {
       rx.setSSB(150, 30000, radio.freqHz / 1000, 1, usblsb);
       rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
       rx.setSBBSidebandCutoffFilter((ssbBwVals[ssbBwIdx] >= 3000) ? 1 : 0);
+      rx.setSSBDspAfc(0);
+      rx.setSSBAvcDivider(3);
     } else if (fullReset) {
       rx.setSSB(150, 30000, radio.freqHz / 1000, 1, usblsb);
       rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
@@ -94,8 +117,9 @@ void applyRadioSettings(bool fullReset = false) {
     int16_t fineOffset = (int16_t)(radio.freqHz % 1000) + radio.bfoHz;
     rx.setSSBBfo(fineOffset);
   }
-  applyVolume();
+
   applyAgc();
+  applyVolume();
 }
 
 void changeMenuValue(int dir) {
@@ -125,6 +149,7 @@ void changeMenuValue(int dir) {
           if (dir > 0) rx.seekStationUp();
           else rx.seekStationDown();
           radio.freqHz = (uint32_t)rx.getFrequency() * 10000UL;
+          applyVolume();
         }
       } else if (modeIdx == 3) {
         amBwIdx = (amBwIdx + 7 + dir) % 7;
@@ -151,20 +176,19 @@ void setup() {
   pinMode(PIN_POWER_ON, OUTPUT);
   digitalWrite(PIN_POWER_ON, HIGH);
   pinMode(PIN_AMP_EN, OUTPUT);
-  digitalWrite(PIN_AMP_EN, HIGH);
   pinMode(PIN_MUTE, OUTPUT);
-  digitalWrite(PIN_MUTE, HIGH);
+  setAmpState(true);
 
   Serial.begin(115200);
   enc.begin();
   uiBegin();
-  uiShowSplash("BELKA-DSP", "ATS-Mini V4 Menu");
-  delay(500);
+  uiShowSplash("BELKA-DSP", "ATS-Mini V4");
+  delay(400);
 
   prefs.begin("belka_s3", false);
-  radio.freqHz = prefs.getUInt("freq", 7050000UL);
-  modeIdx = prefs.getUChar("mode", 0) % 5;
-  radio.volume = prefs.getUChar("vol", 48);
+  radio.freqHz = prefs.getUInt("freq", 100000000UL); // Старт на FM 100.00 МГц для проверки звука
+  modeIdx = prefs.getUChar("mode", 4) % 5;           // По умолчанию FM
+  radio.volume = prefs.getUChar("vol", 58);          // Высокая громкость по умолчанию
   radio.mode = modes[modeIdx];
   radio.isFm = (modeIdx == 4);
   radio.digitPos = radio.isFm ? 2 : 3;
@@ -172,7 +196,8 @@ void setup() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   int16_t addr = rx.getDeviceI2CAddress(PIN_SI_RESET);
   if (addr != 0) {
-    rx.setup(PIN_SI_RESET, 0);
+    // Явно задаём аналоговый аудиовыход LOUT/ROUT (SI473X_ANALOG_AUDIO = 0x05)
+    rx.setup(PIN_SI_RESET, -1, 1, SI473X_ANALOG_AUDIO);
     radio.si4732Online = true;
     applyRadioSettings(true);
   }
