@@ -70,10 +70,13 @@ void loadSsbPatch() {
   if (!radio.si4732Online || radio.ssbLoaded) return;
   uiShowSplash("BELKA-DSP", "Loading SSB patch...");
   Wire.setClock(100000);
-  // Важно: перед загрузкой патча фиксируем аналоговый аудиорежим
-  rx.setAudioMode(SI473X_ANALOG_AUDIO);
-  rx.loadPatch(ssb_patch_content, sizeof(ssb_patch_content));
+  // Правильная последовательность загрузки SSB-патча для ATS-Mini V4 без сброса аналогового выхода!
+  rx.queryLibraryId();
+  rx.patchPowerUp();
   delay(50);
+  rx.downloadPatch(ssb_patch_content, sizeof(ssb_patch_content));
+  rx.setSSBConfig(ssbBwCodes[ssbBwIdx], 1, 0, 1, 0, 1);
+  delay(30);
   radio.ssbLoaded = true;
 }
 
@@ -116,7 +119,6 @@ void applyRadioSettings(bool fullReset = false) {
       rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
       rx.setSBBSidebandCutoffFilter(1);
       rx.setSSBDspAfc(1);
-      // ВАЖНО: допустимый диапазон AvcDivider в SI4732 от 1 до 7 (0 = глушит звук!)
       rx.setSSBAvcDivider(2);
       rx.setSsbSoftMuteMaxAttenuation(0);
       lastSentKhz = khz;
