@@ -1,78 +1,109 @@
 #include "belka_ui.h"
-#include <Adafruit_GFX.h>
-#include <Adafruit_ST7735.h>
-#include <SPI.h>
+#include <LovyanGFX.hpp>
 
-#define TFT_CS   5
-#define TFT_DC   2
-#define TFT_RST  4
+// Конфигурация 8-битного параллельного экрана ST7789 (320x170) для ATS-Mini V4 (ESP32-S3)
+class LGFX_ATS_Mini : public lgfx::LGFX_Device {
+  lgfx::Panel_ST7789 _panel_instance;
+  lgfx::Bus_Parallel8 _bus_instance;
+  lgfx::Light_PWM _light_instance;
 
-static Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_RST);
+public:
+  LGFX_ATS_Mini(void) {
+    {
+      auto cfg = _bus_instance.config();
+      cfg.freq_write = 16000000;
+      cfg.pin_wr = 8;
+      cfg.pin_rd = 9;
+      cfg.pin_rs = 7;   // DC
+      cfg.pin_d0 = 39;
+      cfg.pin_d1 = 40;
+      cfg.pin_d2 = 41;
+      cfg.pin_d3 = 42;
+      cfg.pin_d4 = 45;
+      cfg.pin_d5 = 46;
+      cfg.pin_d6 = 47;
+      cfg.pin_d7 = 48;
+      _bus_instance.config(cfg);
+      _panel_instance.setBus(&_bus_instance);
+    }
+    {
+      auto cfg = _panel_instance.config();
+      cfg.pin_cs = 6;
+      cfg.pin_rst = 5;
+      cfg.pin_busy = -1;
+      cfg.panel_width = 170;
+      cfg.panel_height = 320;
+      cfg.offset_x = 35;
+      cfg.offset_y = 0;
+      cfg.offset_rotation = 0;
+      cfg.dummy_read_pixel = 8;
+      cfg.dummy_read_bits = 1;
+      cfg.readable = false;
+      cfg.invert = true;
+      cfg.rgb_order = false;
+      cfg.dlen_16bit = false;
+      cfg.bus_shared = false;
+      _panel_instance.config(cfg);
+    }
+    {
+      auto cfg = _light_instance.config();
+      cfg.pin_bl = 38;
+      cfg.invert = false;
+      cfg.freq = 44100;
+      cfg.pwm_channel = 7;
+      _light_instance.config(cfg);
+      _panel_instance.setLight(&_light_instance);
+    }
+    setPanel(&_panel_instance);
+  }
+};
 
-// Фирменная палитра ЖКИ Belka-DSP
+static LGFX_ATS_Mini tft;
+
+// Фирменная палитра ЖКИ Belka-DSP (RGB565)
 #define LCD_BG      0x9E71  // Рефлективный светло-зелёный ЖКИ
 #define LCD_FG      0x1102  // Тёмно-графитовые сегменты
-#define LCD_GHOST   0x8DF0  // Еле заметная подложка неактивных сегментов
+#define LCD_GHOST   0x8DF0  // Подложка неактивных сегментов
 
 static RadioState prevSt;
 static bool hasDrawnOnce = false;
 
-// Отрисовка семисегментной цифры в стиле оригинального ЖКИ «Белки»
 static void draw7SegDigit(int x, int y, int w, int h, char ch) {
-  // Сегменты: 0=верх, 1=верх-прав, 2=низ-прав, 3=низ, 4=низ-лев, 5=верх-лев, 6=середина
   static const uint8_t segMap[10] = {
-    0b00111111, // 0
-    0b00000110, // 1
-    0b01011011, // 2
-    0b01001111, // 3
-    0b01100110, // 4
-    0b01101101, // 5
-    0b01111101, // 6
-    0b00000111, // 7
-    0b01111111, // 8
-    0b01101111  // 9
+    0b00111111, 0b00000110, 0b01011011, 0b01001111, 0b01100110,
+    0b01101101, 0b01111101, 0b00000111, 0b01111111, 0b01101111
   };
 
-  uint8_t mask = 0;
-  if (ch >= '0' && ch <= '9') {
-    mask = segMap[ch - '0'];
-  }
-
-  int t = 3; // толщина сегмента
+  uint8_t mask = (ch >= '0' && ch <= '9') ? segMap[ch - '0'] : 0;
+  int t = 5;
   int halfH = h / 2;
 
-  // Верхний горизонтальный (0)
   tft.fillRect(x + t, y, w - 2 * t, t, (mask & 0x01) ? LCD_FG : LCD_GHOST);
-  // Верхний правый (1)
   tft.fillRect(x + w - t, y + t, t, halfH - t - 1, (mask & 0x02) ? LCD_FG : LCD_GHOST);
-  // Нижний правый (2)
   tft.fillRect(x + w - t, y + halfH + 1, t, halfH - t - 1, (mask & 0x04) ? LCD_FG : LCD_GHOST);
-  // Нижний горизонтальный (3)
   tft.fillRect(x + t, y + h - t, w - 2 * t, t, (mask & 0x08) ? LCD_FG : LCD_GHOST);
-  // Нижний левый (4)
   tft.fillRect(x, y + halfH + 1, t, halfH - t - 1, (mask & 0x10) ? LCD_FG : LCD_GHOST);
-  // Верхний левый (5)
   tft.fillRect(x, y + t, t, halfH - t - 1, (mask & 0x20) ? LCD_FG : LCD_GHOST);
-  // Средний горизонтальный (6)
   tft.fillRect(x + t, y + halfH - t / 2, w - 2 * t, t, (mask & 0x40) ? LCD_FG : LCD_GHOST);
 }
 
 void uiBegin() {
-  tft.initR(INITR_BLACKTAB);
-  tft.setRotation(1); // 160x128
+  tft.init();
+  tft.setRotation(1); // Горизонтально 320x170
+  tft.setBrightness(200);
   tft.fillScreen(LCD_BG);
   hasDrawnOnce = false;
 }
 
 void uiShowSplash(const char* line1, const char* line2) {
   tft.fillScreen(LCD_BG);
-  tft.drawRect(4, 4, 152, 120, LCD_FG);
+  tft.drawRect(6, 6, 308, 158, LCD_FG);
   tft.setTextColor(LCD_FG, LCD_BG);
-  tft.setTextSize(2);
-  tft.setCursor(18, 36);
+  tft.setTextSize(3);
+  tft.setCursor(28, 48);
   tft.print(line1);
-  tft.setTextSize(1);
-  tft.setCursor(18, 68);
+  tft.setTextSize(2);
+  tft.setCursor(28, 96);
   tft.print(line2);
   hasDrawnOnce = false;
 }
@@ -80,9 +111,9 @@ void uiShowSplash(const char* line1, const char* line2) {
 void uiDraw(const RadioState& st, bool fullRedraw) {
   if (!hasDrawnOnce || fullRedraw) {
     tft.fillScreen(LCD_BG);
-    tft.drawLine(4, 18, 156, 18, LCD_FG);
-    tft.drawLine(4, 78, 156, 78, LCD_FG);
-    tft.drawRect(6, 102, 148, 14, LCD_FG);
+    tft.drawLine(8, 26, 312, 26, LCD_FG);
+    tft.drawLine(8, 108, 312, 108, LCD_FG);
+    tft.drawRect(10, 138, 300, 20, LCD_FG);
     hasDrawnOnce = true;
     prevSt.freqHz = 0xFFFFFFFF;
     prevSt.snrDb = -99;
@@ -94,43 +125,39 @@ void uiDraw(const RadioState& st, bool fullRedraw) {
 
   tft.setTextColor(LCD_FG, LCD_BG);
 
-  // 1. ВЕРХНЯЯ ПАНЕЛЬ: Модуляция | Полоса/Стерео | Батарея
+  // 1. ВЕРХНЯЯ ПАНЕЛЬ (320x26)
   if (strcmp(prevSt.mode, st.mode) != 0 || prevSt.bwHz != st.bwHz || prevSt.stereo != st.stereo || fabsf(prevSt.batVolt - st.batVolt) > 0.05f) {
-    tft.fillRect(4, 3, 152, 13, LCD_BG);
-    tft.setTextSize(1);
-    tft.setCursor(6, 6);
+    tft.fillRect(8, 4, 304, 20, LCD_BG);
+    tft.setTextSize(2);
+    tft.setCursor(10, 6);
     if (st.isFm) {
       tft.printf("FM  %s", st.stereo ? "STEREO" : "MONO  ");
     } else {
-      tft.printf("%-3s BW:%dHz", st.mode, st.bwHz);
+      tft.printf("%-3s  BW:%dHz", st.mode, st.bwHz);
     }
-    tft.setCursor(122, 6);
+    tft.setCursor(248, 6);
     tft.printf("%.1fV", st.batVolt);
   }
 
-  // 2. ЦЕНТР: 7-сегментная частота в точном стиле ЖКИ «Белки» (XX.XXX.XX)
+  // 2. ЦЕНТР: Крупная 7-сегментная частота (XX.XXX.XX)
   if (prevSt.freqHz != st.freqHz || prevSt.digitPos != st.digitPos || prevSt.digitSelectMode != st.digitSelectMode || prevSt.isFm != st.isFm) {
-    tft.fillRect(4, 24, 152, 50, LCD_BG);
+    tft.fillRect(8, 32, 304, 72, LCD_BG);
 
-    char digits[8]; // 7 цифр без точек
+    char digits[8];
     if (st.isFm) {
-      // Например 104.800 МГц -> "1048000" (отобразим как 104.800)
       uint32_t khz = st.freqHz / 1000;
       snprintf(digits, sizeof(digits), "%06lu0", khz);
     } else {
-      // Например 07.050.00 МГц (десятки Гц)
       uint32_t hz10 = st.freqHz / 10;
       snprintf(digits, sizeof(digits), "%07lu", hz10);
     }
 
-    // Координаты X для 7 цифр с разделительными точками: XX . XXX . XX
-    const int xPos[7] = {6, 25, 49, 68, 87, 111, 130};
-    int digitW = 16;
-    int digitH = 34;
-    int topY = 28;
+    const int xPos[7] = {12, 48, 96, 132, 168, 216, 252};
+    int digitW = 30;
+    int digitH = 56;
+    int topY = 36;
 
     for (int i = 0; i < 7; i++) {
-      // Ведущий ноль в десятках МГц гасим на КВ (как в настоящей Белке: " 7.050.00")
       if (i == 0 && digits[0] == '0') {
         draw7SegDigit(xPos[i], topY, digitW, digitH, ' ');
       } else {
@@ -138,41 +165,37 @@ void uiDraw(const RadioState& st, bool fullRedraw) {
       }
     }
 
-    // Разделительные точки (XX.XXX.XX)
-    tft.fillRect(44, topY + digitH - 4, 3, 4, LCD_FG);
-    tft.fillRect(106, topY + digitH - 4, 3, 4, LCD_FG);
+    // Разделительные точки
+    tft.fillRect(84, topY + digitH - 6, 6, 6, LCD_FG);
+    tft.fillRect(204, topY + digitH - 6, 6, 6, LCD_FG);
 
-    // Индикатор выбранного разряда под цифрой
+    // Подчёркивание активного разряда
     uint8_t dIdx = constrain(st.digitPos, 0, 6);
     if (st.digitSelectMode) {
-      // Жирная рамка/подчёркивание при выборе разряда (удержание 3 сек)
-      tft.fillRect(xPos[dIdx], topY + digitH + 4, digitW, 4, LCD_FG);
+      tft.fillRect(xPos[dIdx], topY + digitH + 5, digitW, 5, LCD_FG);
     } else {
-      // Тонкая метка текущего шага перестройки
-      tft.fillRect(xPos[dIdx] + 3, topY + digitH + 5, digitW - 6, 2, LCD_FG);
+      tft.fillRect(xPos[dIdx] + 5, topY + digitH + 6, digitW - 10, 3, LCD_FG);
     }
   }
 
-  // 3. НИЖНЯЯ ПАНЕЛЬ: S-метр / RSSI и шкала SNR в дБ
+  // 3. НИЖНЯЯ ПАНЕЛЬ: S-метр / SNR в дБ
   if (prevSt.snrDb != st.snrDb || prevSt.rssiDbuv != st.rssiDbuv || prevSt.si4732Online != st.si4732Online) {
-    tft.fillRect(4, 82, 152, 16, LCD_BG);
-    tft.setTextSize(1);
-    tft.setCursor(6, 86);
+    tft.fillRect(8, 112, 304, 22, LCD_BG);
+    tft.setTextSize(2);
+    tft.setCursor(10, 114);
     if (!st.si4732Online) {
-      tft.print("SI4732: NO I2C RESPONSE");
+      tft.print("SI4732: NO RESPONSE");
     } else {
       tft.printf("SNR:%2ddB  RSSI:%2ddBuV", st.snrDb, st.rssiDbuv);
     }
 
-    // Графическая шкала SNR (0..40 дБ) с делениями
-    int barW = map(constrain(st.snrDb, 0, 40), 0, 40, 0, 144);
-    tft.fillRect(8, 104, barW, 10, LCD_FG);
-    if (barW < 144) {
-      tft.fillRect(8 + barW, 104, 144 - barW, 10, LCD_BG);
+    int barW = map(constrain(st.snrDb, 0, 40), 0, 40, 0, 296);
+    tft.fillRect(12, 140, barW, 16, LCD_FG);
+    if (barW < 296) {
+      tft.fillRect(12 + barW, 140, 296 - barW, 16, LCD_BG);
     }
-    // Вертикальные риски поверх шкалы как на ЖКИ
-    for (int mark = 24; mark < 150; mark += 18) {
-      tft.drawFastVLine(mark, 102, 14, LCD_BG);
+    for (int mark = 40; mark < 305; mark += 36) {
+      tft.drawFastVLine(mark, 138, 20, LCD_BG);
     }
   }
 
