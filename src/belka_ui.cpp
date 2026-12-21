@@ -210,7 +210,7 @@ static void drawBottomMeter(const RadioState& st) {
   lcd.printf("SNR:%2ddB", st.snrDb);
 
   lcd.setCursor(165, 128);
-  lcd.printf("RSSI:%2ddBuV", st.rssi);
+  lcd.printf("RSSI:%2ddBuV", st.rssiDbuv);
 
   // Сегментированная шкала уровня сигнала в стиле «Белки»
   int barX = 8;
@@ -238,6 +238,20 @@ void uiBegin() {
   firstDraw = true;
 }
 
+void uiShowSplash(const char* title, const char* subtitle) {
+  lcd.fillScreen(LCD_BG);
+  lcd.drawRect(8, 8, 304, 154, LCD_FG);
+  lcd.drawRect(10, 10, 300, 150, LCD_FG);
+  lcd.setTextColor(LCD_FG, LCD_BG);
+  lcd.setTextSize(3);
+  lcd.setCursor(45, 48);
+  lcd.print(title);
+  lcd.setTextSize(2);
+  lcd.setCursor(45, 95);
+  lcd.print(subtitle);
+  firstDraw = true;
+}
+
 void uiDraw(const RadioState& st, bool forceFull) {
   if (firstDraw || forceFull) {
     lcd.fillScreen(LCD_BG);
@@ -259,7 +273,7 @@ void uiDraw(const RadioState& st, bool forceFull) {
     drawFreqArea(st);
   }
 
-  if (st.snrDb != prevSt.snrDb || st.rssi != prevSt.rssi) {
+  if (st.snrDb != prevSt.snrDb || st.rssiDbuv != prevSt.rssiDbuv) {
     drawBottomMeter(st);
   }
 
