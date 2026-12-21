@@ -39,9 +39,9 @@ bool needSave = false;
 uint32_t lastChangeMs = 0;
 
 void setAmpState(bool active) {
-  // На ATS-Mini V4 усилитель динамика включается по HIGH на GPIO 10, а MUTE снимается по HIGH на GPIO 3
+  // На ATS-Mini V4: IO10 (AMP_EN) = HIGH включает усилитель, IO3 (AUDIO_MUTE) = LOW снимает Mute
   digitalWrite(PIN_AMP_EN, active ? HIGH : LOW);
-  digitalWrite(PIN_MUTE, active ? HIGH : LOW);
+  digitalWrite(PIN_MUTE, active ? LOW : HIGH);
 }
 
 void applyVolume() {
@@ -186,9 +186,9 @@ void setup() {
   delay(400);
 
   prefs.begin("belka_s3", false);
-  radio.freqHz = prefs.getUInt("freq", 100000000UL); // Старт на FM 100.00 МГц для проверки звука
-  modeIdx = prefs.getUChar("mode", 4) % 5;           // По умолчанию FM
-  radio.volume = prefs.getUChar("vol", 58);          // Высокая громкость по умолчанию
+  radio.freqHz = prefs.getUInt("freq", 100000000UL);
+  modeIdx = prefs.getUChar("mode", 4) % 5;
+  radio.volume = prefs.getUChar("vol", 58);
   radio.mode = modes[modeIdx];
   radio.isFm = (modeIdx == 4);
   radio.digitPos = radio.isFm ? 2 : 3;
@@ -196,7 +196,6 @@ void setup() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   int16_t addr = rx.getDeviceI2CAddress(PIN_SI_RESET);
   if (addr != 0) {
-    // Явно задаём аналоговый аудиовыход LOUT/ROUT (SI473X_ANALOG_AUDIO = 0x05)
     rx.setup(PIN_SI_RESET, -1, 1, SI473X_ANALOG_AUDIO);
     radio.si4732Online = true;
     applyRadioSettings(true);
