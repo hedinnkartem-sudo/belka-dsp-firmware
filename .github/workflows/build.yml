@@ -1,4 +1,4 @@
-name: Build Belka Firmware
+name: Build Belka ATS-Mini V4 Firmware
 
 on:
   push:
@@ -17,8 +17,11 @@ jobs:
         run: pip install -U platformio
       - name: Build Firmware
         run: pio run
-      - name: Upload firmware.bin
+      - name: Upload merged firmware
         uses: actions/upload-artifact@v4
         with:
-          name: belka-firmware
-          path: .pio/build/*/firmware.bin
+          name: belka-ats-mini-v4-firmware
+          path: |
+            .pio/build/*/firmware.bin
+            .pio/build/*/bootloader.bin
+            .pio/build/*/partitions.bin
