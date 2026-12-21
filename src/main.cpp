@@ -27,10 +27,9 @@ const uint32_t stepFm[] = {10000000, 1000000, 100000, 10000, 1000};
 const char* modes[] = {"LSB", "USB", "CW", "AM", "FM"};
 uint8_t modeIdx = 0;
 
-// Коды полос фильтра SSB в SI4732: 0=1.2k, 1=2.2k, 2=3.0k, 3=4.0k, 4=0.5k, 5=1.0k
 const uint16_t ssbBwVals[]  = {500, 1000, 1200, 2200, 3000, 4000};
 const uint8_t  ssbBwCodes[] = {4, 5, 0, 1, 2, 3};
-uint8_t ssbBwIdx = 3; // По умолчанию 2.2 кГц
+uint8_t ssbBwIdx = 3; // 2.2 кГц
 
 const uint16_t amBwVals[]   = {1000, 1800, 2000, 2500, 3000, 4000, 6000};
 const uint8_t  amBwCodes[]  = {4, 5, 3, 6, 2, 1, 0};
@@ -41,7 +40,6 @@ bool needSave = false;
 uint32_t lastChangeMs = 0;
 
 void setAmpState(bool active) {
-  // На ATS-Mini V4: IO10 (AMP_EN) = HIGH включает усилитель, IO3 (AUDIO_MUTE) = LOW снимает Mute
   digitalWrite(PIN_AMP_EN, active ? HIGH : LOW);
   digitalWrite(PIN_MUTE, active ? LOW : HIGH);
 }
@@ -54,8 +52,7 @@ void applyVolume() {
   } else {
     rx.setHardwareAudioMute(false);
     setAmpState(true);
-    // В SSB/CW выходной уровень патча SI4732 ниже на ~15 дБ, компенсируем до максимума 63
-    uint8_t effectiveVol = (modeIdx <= 2) ? constrain((int)radio.volume + 12, 0, 63) : radio.volume;
+    uint8_t effectiveVol = (modeIdx <= 2) ? constrain((int)radio.volume + 10, 0, 63) : radio.volume;
     rx.setVolume(effectiveVol);
   }
 }
@@ -73,8 +70,10 @@ void loadSsbPatch() {
   if (!radio.si4732Online || radio.ssbLoaded) return;
   uiShowSplash("BELKA-DSP", "Loading SSB patch...");
   Wire.setClock(100000);
+  // Важно: перед загрузкой патча фиксируем аналоговый аудиорежим
+  rx.setAudioMode(SI473X_ANALOG_AUDIO);
   rx.loadPatch(ssb_patch_content, sizeof(ssb_patch_content));
-  delay(30);
+  delay(50);
   radio.ssbLoaded = true;
 }
 
@@ -117,8 +116,8 @@ void applyRadioSettings(bool fullReset = false) {
       rx.setSSBAudioBandwidth(ssbBwCodes[ssbBwIdx]);
       rx.setSBBSidebandCutoffFilter(1);
       rx.setSSBDspAfc(1);
-      // Максимальное усиление цифрового тракта AVC в SSB (0 = без ослабления громкости)
-      rx.setSSBAvcDivider(0);
+      // ВАЖНО: допустимый диапазон AvcDivider в SI4732 от 1 до 7 (0 = глушит звук!)
+      rx.setSSBAvcDivider(2);
       rx.setSsbSoftMuteMaxAttenuation(0);
       lastSentKhz = khz;
     } else if (khz != lastSentKhz) {
